@@ -48,137 +48,24 @@ on:
         required: false
       claude_code_oauth_token:
         required: false
-# Note: concurrency must be set in the CALLER workflow, not here.
-
-env:
-  # As part of DragonForge's feature, we'll most likely have to checkout the
-  # consumer's repository. This brings some friction:
-  # - We cannot checkout DragonForge and the consumer in  the same default
-  #   directory from the GitHub runner, as this may cause unexpected
-  #   interactions between both codebases.
-  # - We cannot checkout the consumer's repository in a non-default repository,
-  #   as their logic may rely on that behavior in some GitHub specific edge case
-  #   (for instance in CI scripts).concurrency:
-  #
-  # Therefore we have no choice but to checkout DragonForge into a directory
-  # that we know won't cause any friction. This directory's value will have to
-  # be duplicated in this file for each composite action we're using, as their
-  # `uses` field does not support dynamic values.
-  DF_DIR: ./.tmp/dragonforge/dist
 
 jobs:
-  prepare:
-    runs-on: ubuntu-slim
-
+  df:
+    uses: alexdragongc/dragonforge-lite-boostrap/.github/workflows/df-router.yml@main
     permissions:
-      contents: read
+      contents: write
       pull-requests: write
       issues: write
       statuses: write
-
-    outputs:
-      recognized: ${{ steps.df-prepare.outputs.recognized }}
-      command_as_string: ${{ steps.df-prepare.outputs.command_as_string }}
-      command_label: ${{ steps.df-prepare.outputs.command_label }}
-      initial_comment_id: ${{ steps.df-prepare.outputs.initial_comment_id }}
-
-    steps:
-      - name: Checkout `prepare`-specific scripts
-        uses: actions/checkout@v7
-        with:
-          repository: DragonGC-Team/dragonForge-lite
-          token: ${{ secrets.dragonforge_read_token }}
-          ref: ${{ inputs.dragonforge_reference }}
-          path: ${{ env.DF_DIR }}
-          sparse-checkout: |
-            .github/actions/df-prepare
-
-      - name: Prepare DragonForge run
-        id: df-prepare
-        uses: ./.tmp/dragonforge/dist/.github/actions/df-prepare
-        with:
-          dragonforge_read_token: ${{ secrets.dragonforge_read_token }}
-          ref: ${{ inputs.dragonforge_reference }}
-          dragonforge_dir: ${{ env.DF_DIR }}
-          comment_body: ${{ inputs.comment_body }}
-          comment_author: ${{ inputs.comment_author }}
-          issue_number: ${{ inputs.issue_number }}
-          triggering_comment_id: ${{ inputs.triggering_comment_id }}
-
-  run-command:
-    runs-on: ubuntu-slim
-    name: ${{ needs.prepare.outputs.command_label }}
-    if: needs.prepare.outputs.recognized == 'true'
-    needs:
-      - prepare
-
-    # These read-only permissions are the only reason why we split the flow in
-    # three jobs: it adds one layer of security against an agent going "rogue",
-    # and doing write operations on the repository. For instance a prompt asking
-    # to double check results may create a bunch of issues if it's reviewing a
-    # maintenance script that is itself supposed to post, because it wants to
-    # check that it actually works, but will not cleanup properly after itself.
-    permissions:
-      contents: read
-      pull-requests: read
-      issues: read
-      statuses: read
-
-    steps:
-      - name: Checkout `run-command`-specific scripts
-        uses: actions/checkout@v7
-        with:
-          repository: DragonGC-Team/dragonForge-lite
-          token: ${{ secrets.dragonforge_read_token }}
-          ref: ${{ inputs.dragonforge_reference }}
-          path: ${{ env.DF_DIR }}
-          sparse-checkout: |
-            .github/actions/df-run-command
-
-      - name: Run DragonForge command
-        uses: ./.tmp/dragonforge/dist/.github/actions/df-run-command
-        with:
-          # Reminder: claude API key and oauth token are mutually exclusive
-          claude_code_api_key: ${{ secrets.claude_code_api_key }}
-          claude_code_oauth_token: ${{ secrets.claude_code_oauth_token }}
-          dragonforge_read_token: ${{ secrets.dragonforge_read_token }}
-          ref: ${{ inputs.dragonforge_reference }}
-          command_as_string: ${{ needs.prepare.outputs.command_as_string }}
-          issue_number: ${{ inputs.issue_number }}
-          triggering_comment_id: ${{ inputs.triggering_comment_id }}
-          dragonforge_dir: ${{ env.DF_DIR }}
-          output_dir: ${{ inputs.output_dir }}
-
-  report:
-    runs-on: ubuntu-slim
-    if: |
-      always() &&
-        needs.prepare.outputs.recognized == 'true' &&
-        needs.run-command.result != 'skipped'
-    needs:
-      - prepare
-      - run-command
-
-    permissions:
-      contents: read
-      pull-requests: write
-      issues: write
-      statuses: write
-
-    steps:
-      - name: Checkout `report`-specific scripts
-        uses: actions/checkout@v7
-        with:
-          repository: DragonGC-Team/dragonForge-lite
-          token: ${{ secrets.dragonforge_read_token }}
-          ref: ${{ inputs.dragonforge_reference }}
-          path: ${{ env.DF_DIR }}
-          sparse-checkout: |
-            .github/actions/df-report
-
-      - name: Report DragonForge results
-        uses: ./.tmp/dragonforge/dist/.github/actions/df-report
-        with:
-          output_dir: ${{ inputs.output_dir }}
-          initial_comment_id: ${{ needs.prepare.outputs.initial_comment_id }}
-          run_command_result: ${{ needs.run-command.result }}
+    with:
+      dragonforge_reference: ${{ inputs.dragonforge_reference }}
+      comment_body: ${{ inputs.comment_body }}
+      comment_author: ${{ inputs.comment_author }}
+      issue_number: ${{ inputs.issue_number }}
+      is_pr: ${{ inputs.is_pr }}
+      triggering_comment_id: ${{ inputs.triggering_comment_id }}
+    secrets:
+      dragonforge_read_token: ${{ secrets.DRAGONFORGE_READ_TOKEN }}
+      # Reminder: claude API key and oauth token are mutually exclusive
+      claude_code_api_key: ${{ secrets.CLAUDE_CODE_ANTHROPIC_API_KEY }}
+      claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
